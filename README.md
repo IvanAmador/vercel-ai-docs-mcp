@@ -6,6 +6,8 @@ A Model Context Protocol (MCP) server that provides AI-powered search and queryi
 [![TypeScript](https://img.shields.io/badge/TypeScript-4.9+-blue.svg)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-18+-green.svg)](https://nodejs.org/)
 
+[![Trust Score](https://archestra.ai/mcp-catalog/api/badge/quality/IvanAmador/vercel-ai-docs-mcp)](https://archestra.ai/mcp-catalog/ivanamador__vercel-ai-docs-mcp)
+
 ## Features
 
 - **Direct Documentation Search**: Query the Vercel AI SDK documentation index directly using similarity search
