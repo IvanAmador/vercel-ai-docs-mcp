@@ -34,9 +34,6 @@ export async function startMcpServer(): Promise<void> {
   const server = new McpServer({
     name: "vercel-ai-docs-search",
     version: "1.0.0",
-    capabilities: {
-      tools: { listChanged: false },
-    }
   });
 
   const mcpTools = createAllMcpTools(agentService, directQueryService);
