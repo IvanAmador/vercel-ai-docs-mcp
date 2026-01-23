@@ -1,4 +1,4 @@
-import { CoreMessage } from 'ai';
+import { ModelMessage } from 'ai';
 import * as fsp from 'fs/promises';
 import * as path from 'path';
 import { config } from '../../config/index.js';
@@ -13,7 +13,7 @@ function getSessionFilePath(sessionId: string): string {
   return path.join(sessionsDir, `${safeSessionId}.json`);
 }
 
-export async function loadSessionMessages(sessionId: string): Promise<CoreMessage[]> {
+export async function loadSessionMessages(sessionId: string): Promise<ModelMessage[]> {
   const filePath = getSessionFilePath(sessionId);
   try {
     if (!(await FileUtils.fileExists(filePath))) {
@@ -22,7 +22,7 @@ export async function loadSessionMessages(sessionId: string): Promise<CoreMessag
     const fileContent = await FileUtils.readFile(filePath);
     const messages = JSON.parse(fileContent);
     if (Array.isArray(messages)) {
-        return messages as CoreMessage[];
+        return messages as ModelMessage[];
     } else {
         console.warn(`Session file ${filePath} content is not an array. Returning empty history.`);
         await deleteSessionMessages(sessionId);
@@ -34,7 +34,7 @@ export async function loadSessionMessages(sessionId: string): Promise<CoreMessag
   }
 }
 
-export async function saveSessionMessages(sessionId: string, messages: CoreMessage[]): Promise<void> {
+export async function saveSessionMessages(sessionId: string, messages: ModelMessage[]): Promise<void> {
   const filePath = getSessionFilePath(sessionId);
   try {
     await FileUtils.ensureDirectoryExists(config.sessionsDir);

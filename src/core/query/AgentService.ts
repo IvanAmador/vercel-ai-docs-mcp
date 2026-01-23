@@ -1,5 +1,6 @@
 import { google } from '@ai-sdk/google';
-import { CoreMessage, LanguageModel, generateText, tool } from 'ai';
+import { ModelMessage, generateText, tool, stepCountIs } from 'ai';
+import { APICallError } from '@ai-sdk/provider';
 import { z } from 'zod';
 import path from 'path';
 import { config } from '../../config/index.js';
@@ -21,10 +22,10 @@ export class AgentService {
   private createDocumentSearchTool() {
     return tool({
       description: 'Searches information in the Vercel AI SDK documentation. Use this tool exclusively to answer questions about Vercel AI SDK features, functions, usage, concepts, or code examples. Use specific technical keywords for precise results.',
-      parameters: z.object({
+      inputSchema: z.object({
         query: z.string().describe('The specific question or topic to search for in the Vercel AI SDK documentation (e.g., "streamText usage", "useChat hook options", "handling tool errors").')
       }),
-      execute: async ({ query }) => {
+      execute: async ({ query }: { query: string }) => {
         console.error(`[Agent Internal Tool] Executing document search: "${query}"`);
         try {
             const results = await this.vectorStoreManager.search(query, config.agentQueryLimitDefault);
@@ -57,7 +58,7 @@ export class AgentService {
   ): Promise<AgentResponse> {
     console.error(`Generating agent response for session ${sessionId}, query: "${query}"`);
     const loadedMessages = await sessionStore.loadSessionMessages(sessionId);
-    const currentMessages: CoreMessage[] = [
+    const currentMessages: ModelMessage[] = [
       ...loadedMessages,
       { role: 'user', content: query }
     ];
@@ -67,9 +68,8 @@ export class AgentService {
     };
 
     try {
-      // Sem anotações de tipo explícitas aqui
       const geminiResponse = await generateText({
-        model: google(config.agentModelName) as LanguageModel,
+        model: google(config.agentModelName),
         system: `You are a specialized Vercel AI SDK consultant, possessing deep expertise in its architecture, functions, and practical application across various frameworks and server environments. Your primary function is to provide accurate, comprehensive, and code-supported answers to user queries regarding the Vercel AI SDK.
 
         **Core Mandate & Workflow:**
@@ -116,10 +116,10 @@ export class AgentService {
         **Constraint:** Your primary information source **MUST** be the \`documentSearchTool\` unless recalling information from an identical query *within the same session*. Do not invent features or behaviors not supported by the retrieved documentation. If the documentation is insufficient for a complete answer, explicitly state this limitation.`,
         messages: currentMessages,
         tools,
-        maxSteps: config.agentMaxSteps,
+        stopWhen: stepCountIs(config.agentMaxSteps),
       });
 
-      const updatedMessages: CoreMessage[] = [
+      const updatedMessages: ModelMessage[] = [
         ...currentMessages,
         ...geminiResponse.response.messages,
       ];
@@ -138,13 +138,17 @@ export class AgentService {
             return [];
           }
           
-          return step.toolCalls.map(call => ({
-            tool: call.toolName,
-            query: (call.args && typeof call.args === 'object' && 'query' in call.args) 
-              ? String(call.args.query || '') 
-              : 'N/A',
-            timestamp: new Date().toISOString()
-          }));
+          return step.toolCalls.map(call => {
+            // AI SDK v6: TypedToolCall has an input property
+            const input = 'input' in call ? call.input : undefined;
+            return {
+              tool: call.toolName,
+              query: (input && typeof input === 'object' && 'query' in input) 
+                ? String(input.query || '') 
+                : 'N/A',
+              timestamp: new Date().toISOString()
+            };
+          });
         }),
         toolResults: steps.flatMap(step => {
           // Verifica se toolResults existe e é um array
@@ -158,17 +162,28 @@ export class AgentService {
               timestamp: new Date().toISOString()
             };
             
+            // AI SDK v6: TypedToolResult has an output property
+            const output = 'output' in result ? result.output : undefined;
+            
             if (result.toolName === 'documentSearch' && 
-                result.result && 
-                typeof result.result === 'object' &&
-                'results' in result.result &&
-                Array.isArray(result.result.results)) {
+                output && 
+                typeof output === 'object' &&
+                'results' in output &&
+                Array.isArray(output.results)) {
               return {
                 ...baseResult,
-                documents: result.result.results.map((doc: any) => ({
-                  title: doc.title || 'No title',
-                  url: doc.url || 'URL not available'
-                }))
+                documents: output.results.map((doc: unknown) => {
+                  if (typeof doc === 'object' && doc !== null && 'title' in doc && 'url' in doc) {
+                    return {
+                      title: typeof doc.title === 'string' ? doc.title : 'No title',
+                      url: typeof doc.url === 'string' ? doc.url : 'URL not available'
+                    };
+                  }
+                  return {
+                    title: 'No title',
+                    url: 'URL not available'
+                  };
+                })
               };
             }
             return baseResult;
@@ -183,8 +198,8 @@ export class AgentService {
 
     } catch (error) {
       console.error(`Error generating agent response for session ${sessionId}:`, error);
-      if (error instanceof Error && 'url' in error && 'statusCode' in error) {
-          console.error(`API Call Details: URL=${(error as any).url}, Status=${(error as any).statusCode}`);
+      if (APICallError.isInstance(error)) {
+          console.error(`API Call Details: URL=${error.url}, Status=${error.statusCode}`);
       }
       throw new Error(`Agent processing failed: ${error instanceof Error ? error.message : String(error)}`);
     }

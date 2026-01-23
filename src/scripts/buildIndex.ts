@@ -4,6 +4,7 @@ import { VectorStoreManager } from '../core/indexing/VectorStoreManager.js'; // 
 import { FileUtils } from '../utils/fileUtils.js';
 import { fileURLToPath } from 'url';
 import { FileProcessResult } from '../core/indexing/types.js'; // Import the type
+import * as path from 'path';
 
 async function runIndexing(): Promise<void> {
   console.log('Starting Vercel AI SDK Documentation Indexing Process...');
@@ -14,26 +15,44 @@ async function runIndexing(): Promise<void> {
       console.log("Force update requested. Cache will be ignored and index rebuilt.");
   }
 
+  // Check if index exists before processing documents
+  const vectorStoreManager = new VectorStoreManager();
+  const indexFile = path.join(config.indexDir, 'faiss.index');
+  const docstoreFile = path.join(config.indexDir, 'docstore.json');
+  const indexExists = await FileUtils.fileExists(indexFile) && await FileUtils.fileExists(docstoreFile);
+
   const fetcher = new DocumentFetcher();
   let processedFiles: FileProcessResult[]; // Add type annotation
   try {
     processedFiles = await fetcher.fetchAndProcessDocuments(forceUpdate);
     if (processedFiles.length === 0 && !forceUpdate) {
-      console.log("No documents were updated based on the cache. Index remains unchanged.");
-      const endTime = Date.now();
-      console.log(`Indexing process finished in ${(endTime - startTime) / 1000} seconds.`);
-      return;
+      // If no documents were updated, check if index exists
+      if (!indexExists) {
+        console.log("No documents were updated, but index is missing. Rebuilding index from existing documents...");
+        // Continue to rebuild index from existing documents
+      } else {
+        console.log("No documents were updated based on the cache. Index remains unchanged.");
+        const endTime = Date.now();
+        console.log(`Indexing process finished in ${(endTime - startTime) / 1000} seconds.`);
+        return;
+      }
     }
   } catch (error) {
     console.error("Fatal error during document fetching/processing:", error);
     process.exit(1);
   }
 
-  const vectorStoreManager = new VectorStoreManager();
-  const shouldRebuildIndex = forceUpdate || processedFiles.some((f: FileProcessResult) => f.isNew || f.modified);
+  const shouldRebuildIndex = forceUpdate || 
+                             processedFiles.some((f: FileProcessResult) => f.isNew || f.modified) ||
+                             !indexExists;
 
   if (shouldRebuildIndex) {
-      console.log("Changes detected or force update requested. Rebuilding FAISS index...");
+      const reason = forceUpdate 
+        ? "force update requested" 
+        : !indexExists 
+          ? "index is missing" 
+          : "changes detected";
+      console.log(`${reason.charAt(0).toUpperCase() + reason.slice(1)}. Rebuilding FAISS index...`);
       try {
           console.log(`Cleaning index directory: ${config.indexDir}`);
           await FileUtils.removeDirectory(config.indexDir);
